@@ -15,10 +15,11 @@
 
 use std::{collections::HashMap, sync::Arc};
 
-use cudarc::driver::{
-    sys, CudaContext, CudaFunction, CudaGraph, CudaModule, CudaSlice, CudaStream, DevicePtr,
-    DeviceRepr, LaunchConfig, PushKernelArg, ValidAsZeroBits,
+use crate::gpu_rt::{
+    CaptureMode, CompiledKernel, DeviceRepr, GpuContext, GpuFunction, GpuGraph, GpuModule,
+    GpuSlice, GpuStream, GraphInstantiateFlags, LaunchConfig, PushKernelArg, ValidAsZeroBits,
 };
+
 
 use super::{
     game::MwSpot,
@@ -842,73 +843,73 @@ pub struct MwGpuOptions {
 
 enum DevArenas {
     F32 {
-        reg: [CudaSlice<f32>; NP],
-        str: [CudaSlice<f32>; NP],
-        prd: Option<[CudaSlice<f32>; NP]>,
+        reg: [GpuSlice<f32>; NP],
+        str: [GpuSlice<f32>; NP],
+        prd: Option<[GpuSlice<f32>; NP]>,
     },
     Q {
-        reg: [CudaSlice<i16>; NP],
-        str: [CudaSlice<u16>; NP],
-        prd: Option<[CudaSlice<i16>; NP]>,
-        rsc: [CudaSlice<f32>; NP],
-        ssc: [CudaSlice<f32>; NP],
-        psc: Option<[CudaSlice<f32>; NP]>,
+        reg: [GpuSlice<i16>; NP],
+        str: [GpuSlice<u16>; NP],
+        prd: Option<[GpuSlice<i16>; NP]>,
+        rsc: [GpuSlice<f32>; NP],
+        ssc: [GpuSlice<f32>; NP],
+        psc: Option<[GpuSlice<f32>; NP]>,
     },
 }
 
 struct Bufs {
-    action: CudaSlice<u32>,
-    chance: CudaSlice<u32>,
-    edge_par: CudaSlice<u32>,
-    edge_chi: CudaSlice<u32>,
-    edge_card: CudaSlice<u32>,
-    fold: CudaSlice<u32>,
-    show: CudaSlice<u32>,
-    node_player: CudaSlice<i32>,
-    node_na: CudaSlice<i32>,
-    node_off: CudaSlice<u64>,
-    node_cs: CudaSlice<u32>,
-    node_cdiv: CudaSlice<f32>,
-    node_class: CudaSlice<i32>,
-    node_river: CudaSlice<i32>,
-    children: CudaSlice<u32>,
-    cfv_slot: CudaSlice<u32>,
-    cfv: CudaSlice<f32>,
-    reach_slot: [CudaSlice<u32>; NP],
-    reach: [CudaSlice<f32>; NP],
-    weights: [CudaSlice<f32>; NP],
-    c1: [CudaSlice<u32>; NP],
-    c2: [CudaSlice<u32>; NP],
-    mask: [CudaSlice<u64>; NP],
-    same: [CudaSlice<u32>; NP],
-    coef: CudaSlice<f32>,
-    ocoef: CudaSlice<f32>,
-    srt_off: [CudaSlice<u32>; NP],
-    srt_str: [CudaSlice<u32>; NP],
-    srt_idx: [CudaSlice<u32>; NP],
-    cpos_off: [CudaSlice<u32>; NP],
-    cpos: [CudaSlice<u32>; NP],
-    rank_pair: CudaSlice<u32>,
-    lock_off: CudaSlice<i64>,
-    lock_sigma: CudaSlice<f32>,
+    action: GpuSlice<u32>,
+    chance: GpuSlice<u32>,
+    edge_par: GpuSlice<u32>,
+    edge_chi: GpuSlice<u32>,
+    edge_card: GpuSlice<u32>,
+    fold: GpuSlice<u32>,
+    show: GpuSlice<u32>,
+    node_player: GpuSlice<i32>,
+    node_na: GpuSlice<i32>,
+    node_off: GpuSlice<u64>,
+    node_cs: GpuSlice<u32>,
+    node_cdiv: GpuSlice<f32>,
+    node_class: GpuSlice<i32>,
+    node_river: GpuSlice<i32>,
+    children: GpuSlice<u32>,
+    cfv_slot: GpuSlice<u32>,
+    cfv: GpuSlice<f32>,
+    reach_slot: [GpuSlice<u32>; NP],
+    reach: [GpuSlice<f32>; NP],
+    weights: [GpuSlice<f32>; NP],
+    c1: [GpuSlice<u32>; NP],
+    c2: [GpuSlice<u32>; NP],
+    mask: [GpuSlice<u64>; NP],
+    same: [GpuSlice<u32>; NP],
+    coef: GpuSlice<f32>,
+    ocoef: GpuSlice<f32>,
+    srt_off: [GpuSlice<u32>; NP],
+    srt_str: [GpuSlice<u32>; NP],
+    srt_idx: [GpuSlice<u32>; NP],
+    cpos_off: [GpuSlice<u32>; NP],
+    cpos: [GpuSlice<u32>; NP],
+    rank_pair: GpuSlice<u32>,
+    lock_off: GpuSlice<i64>,
+    lock_sigma: GpuSlice<f32>,
     /// {pos, neg, strat, iteration bits}
-    disc: CudaSlice<f32>,
+    disc: GpuSlice<f32>,
     arenas: DevArenas,
 }
 
 /// Raw device pointer of a buffer. Event tracking is disabled (everything
 /// runs on one stream), so the guard carries no synchronization.
-fn ptr<T>(s: &CudaSlice<T>, stream: &CudaStream) -> u64 {
-    s.device_ptr(stream).0
+fn ptr<T>(s: &GpuSlice<T>, stream: &GpuStream) -> u64 {
+    s.device_ptr(stream)
 }
 
 /// Uploads `v`, or `len` zeros when it is empty (kernels never read the
 /// arena of a player without decisions, but allocations must be non-empty).
 fn upload<T: DeviceRepr + ValidAsZeroBits>(
-    stream: &Arc<CudaStream>,
+    stream: &Arc<GpuStream>,
     v: &[T],
     len: usize,
-) -> Result<CudaSlice<T>, String> {
+) -> Result<GpuSlice<T>, String> {
     if v.is_empty() {
         stream.alloc_zeros::<T>(len.max(1)).map_err(e)
     } else {
@@ -921,20 +922,20 @@ pub struct MwGpuSolver {
     pub iteration: u32,
     pub algo: Algorithm,
     pub storage: Storage,
-    _ctx: Arc<CudaContext>,
-    stream: Arc<CudaStream>,
-    _module: Arc<CudaModule>,
-    f_copy_root: CudaFunction,
-    f_down_action: CudaFunction,
-    f_down_action_q: CudaFunction,
-    f_down_chance: CudaFunction,
-    f_up_fold: CudaFunction,
-    f_up_show: CudaFunction,
+    _ctx: Arc<GpuContext>,
+    stream: Arc<GpuStream>,
+    _module: Arc<GpuModule>,
+    f_copy_root: GpuFunction,
+    f_down_action: GpuFunction,
+    f_down_action_q: GpuFunction,
+    f_down_chance: GpuFunction,
+    f_up_fold: GpuFunction,
+    f_up_show: GpuFunction,
     /// ICM spots only: corrections for the opponents' order.
-    f_icm_order: Option<CudaFunction>,
-    f_up_chance: CudaFunction,
-    f_up_action: CudaFunction,
-    f_up_action_q: CudaFunction,
+    f_icm_order: Option<GpuFunction>,
+    f_up_chance: GpuFunction,
+    f_up_action: GpuFunction,
+    f_up_action_q: GpuFunction,
     sweeps: Vec<Sweep>,
     nh: [i32; NP],
     nh_max: i32,
@@ -946,7 +947,7 @@ pub struct MwGpuSolver {
     bytes: GpuBytes,
     /// Reach buffers hold current-strategy reaches for every player.
     reach_current: bool,
-    graphs: Option<Vec<CudaGraph>>,
+    graphs: Option<Vec<GpuGraph>>,
     /// Per-kernel wall time and launch count while profiling (no graphs).
     prof: Option<std::cell::RefCell<HashMap<&'static str, (f64, u64)>>>,
 }
@@ -987,7 +988,7 @@ impl MwGpuSolver {
     ) -> Result<MwGpuSolver, String> {
         let layout = Layout::build(&spot)?;
         let term = terminals(&spot, &layout);
-        let ctx = CudaContext::new(0).map_err(e)?;
+        let ctx = GpuContext::new(0).map_err(e)?;
         let stream = ctx.new_stream().map_err(e)?;
         // One stream: cross-stream event tracking is unnecessary and its
         // events would break graph capture.
@@ -1004,20 +1005,12 @@ impl MwGpuSolver {
         let plan = Plan::build(&spot, &layout, term, &groups)?;
         drop(layout);
 
-        let (cc_maj, cc_min) = ctx.compute_capability().map_err(e)?;
-        let arch: &'static str = Box::leak(format!("compute_{cc_maj}{cc_min}").into_boxed_str());
-        static PTX: std::sync::OnceLock<Result<cudarc::nvrtc::Ptx, String>> =
+        static KERNELS: std::sync::OnceLock<Result<CompiledKernel, String>> =
             std::sync::OnceLock::new();
-        let ptx = PTX
+        let ptx = KERNELS
             .get_or_init(|| {
-                cudarc::nvrtc::compile_ptx_with_opts(
-                    include_str!("kernels.cu"),
-                    cudarc::nvrtc::CompileOptions {
-                        arch: Some(arch),
-                        ..Default::default()
-                    },
-                )
-                .map_err(e)
+                ctx.compile_kernel("multiway", include_str!("kernels.cu"))
+                    .map_err(e)
             })
             .clone()?;
         let module = ctx.load_module(ptx).map_err(e)?;
@@ -1035,10 +1028,7 @@ impl MwGpuSolver {
                 .max()
                 .unwrap();
             f_up_show
-                .set_attribute(
-                    sys::CUfunction_attribute::CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES,
-                    need as i32,
-                )
+                .set_max_dynamic_shared_size(need)
                 .map_err(|err| {
                     format!("showdown kernel needs {need} bytes of shared memory: {err:?}")
                 })
@@ -1062,10 +1052,7 @@ impl MwGpuSolver {
                     .map(|p| Self::icm_order_shared_bytes(&plan.max_sorted, p))
                     .max()
                     .unwrap();
-                f.set_attribute(
-                    sys::CUfunction_attribute::CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES,
-                    need as i32,
-                )
+                f.set_max_dynamic_shared_size(need)
                 .map_err(|err| {
                     format!("ICM order kernel needs {need} bytes of shared memory: {err:?}")
                 })?;
@@ -1306,7 +1293,7 @@ impl MwGpuSolver {
         }
     }
 
-    fn p<T>(&self, s: &CudaSlice<T>) -> u64 {
+    fn p<T>(&self, s: &GpuSlice<T>) -> u64 {
         ptr(s, &self.stream)
     }
 
@@ -1800,19 +1787,19 @@ impl MwGpuSolver {
             self.down_all(0)?;
             self.reach_current = true;
         }
-        if self.graphs.is_none() && self.iteration > 1 && self.prof.is_none() {
+        if self.graphs.is_none() && self.iteration > 1 && self.prof.is_none() && self._ctx.supports_graphs() {
             // The first iteration ran eagerly (module JIT, lazy loading);
             // capture the three traversals. Kernels read the discounts and
             // the iteration from device memory, so the graphs stay valid.
             let mut graphs = Vec::with_capacity(NP);
             for p in 0..NP {
                 self.stream
-                    .begin_capture(sys::CUstreamCaptureMode::CU_STREAM_CAPTURE_MODE_THREAD_LOCAL)
+                    .begin_capture(CaptureMode::ThreadLocal)
                     .map_err(e)?;
                 let res = self.traversal(p);
                 let g = self
                     .stream
-                    .end_capture(sys::CUgraphInstantiate_flags::CUDA_GRAPH_INSTANTIATE_FLAG_AUTO_FREE_ON_LAUNCH)
+                    .end_capture(GraphInstantiateFlags::AutoFreeOnLaunch)
                     .map_err(e)?;
                 res?;
                 graphs.push(g.ok_or("graph capture failed")?);
@@ -2014,7 +2001,7 @@ impl MwGpuSolver {
 /// Device arenas: zeros, or uploaded from a CPU solver (converted to the
 /// device storage when the modes differ).
 fn upload_arenas(
-    stream: &Arc<CudaStream>,
+    stream: &Arc<GpuStream>,
     spot: &MwSpot,
     storage: Storage,
     algo: Algorithm,
@@ -2034,14 +2021,14 @@ fn upload_arenas(
     };
     match storage {
         Storage::F32 => {
-            let arena = |p: usize, which: usize| -> Result<CudaSlice<f32>, String> {
+            let arena = |p: usize, which: usize| -> Result<GpuSlice<f32>, String> {
                 let len = ds[p] as usize;
                 match source(p, which) {
                     None => upload::<f32>(stream, &[], len),
                     Some(store) => upload(stream, &store_to_f32(spot, p, store, len), len),
                 }
             };
-            let three = |which: usize| -> Result<[CudaSlice<f32>; NP], String> {
+            let three = |which: usize| -> Result<[GpuSlice<f32>; NP], String> {
                 Ok([arena(0, which)?, arena(1, which)?, arena(2, which)?])
             };
             Ok(DevArenas::F32 {
@@ -2052,7 +2039,7 @@ fn upload_arenas(
         }
         Storage::Compressed => {
             let signed =
-                |p: usize, which: usize| -> Result<(CudaSlice<i16>, CudaSlice<f32>), String> {
+                |p: usize, which: usize| -> Result<(GpuSlice<i16>, GpuSlice<f32>), String> {
                     let len = ds[p] as usize;
                     match source(p, which) {
                         None => Ok((
@@ -2069,7 +2056,7 @@ fn upload_arenas(
                         }
                     }
                 };
-            let unsigned = |p: usize| -> Result<(CudaSlice<u16>, CudaSlice<f32>), String> {
+            let unsigned = |p: usize| -> Result<(GpuSlice<u16>, GpuSlice<f32>), String> {
                 let len = ds[p] as usize;
                 match source(p, 1) {
                     None => Ok((

@@ -21,3 +21,9 @@
 ## Next Queue
 - **School (Zero-Compute):** Run extraction prompt on packed solver `.md` files; audit DCFR discounting parameters.
 - **Home (Desktop / 7800 XT):** Clone reference repos, pack with `repomix`, and scaffold Rust workspace.
+
+## HIP / RX 7800 XT port (branch `feature/hip-step2`)
+- Done: `gpu_rt` (HIP+hipRTC / CUDA passthrough), `hip_smoke` example (on master); `multiway/gpu.rs` on `gpu_rt` (compiles, untested on GPU).
+- Next: user runs `cargo run --release -p solver --features hip --example hip_smoke`, then `GTOPEN_GPU_BACKEND=hip cargo test --release -p solver --features gpu multiway::gpu`.
+- Then: migrate `gpu/mod.rs`, then `preflop/gpu.rs` (+~40 submodules still using cudarc directly), AMD launcher, CHANGELOG.
+

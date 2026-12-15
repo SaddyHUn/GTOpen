@@ -1,11 +1,11 @@
 # STATUS.md — Live Project State
 
-- **Last Updated:** YYYY-MM-DD | **Where:** [Home - Antigravity / School - ChatGPT]
+- **Last Updated:** 2026-12-15 | **Where:** School - ChatGPT / Codex Cloud
 - **Current Phase:** Phase 0 — Reference Digestion & Unified Spec
 - **Active Branch:** `main`
 
 ## Working & Verified
-- [ ] Repo initialized + `AGENTS.md` / `STATUS.md` committed
+- [x] `AGENTS.md` workflow rules updated and committed
 - [ ] Reference solver specs extracted (`GTOpen`, `postflop-solver`, `DCFR-SOLVER`, `ucsandman/postflop`)
 - [ ] Unified `SPEC.md` synthesized (Carbon Medium)
 - [ ] Cargo workspace + Kuhn poker CFR baseline (Nash distance: `TBD`)
